@@ -196,7 +196,9 @@ def backend_status() -> dict:
         status["error"]["redis"] = f"{type(exc).__name__}: {exc}"
     try:
         with psycopg.connect(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)) as conn, conn.cursor() as cur:
-            cur.execute("SELECT 1 FROM policy_clauses LIMIT 1;")
+            # 只探测 PostgreSQL 连通性，不依赖业务表（首次部署时表由 PgVectorPolicyStore 建）；
+            # pgvector 扩展与表结构在 PgVectorPolicyStore 初始化时强制创建，否则评测报错退出。
+            cur.execute("SELECT 1;")
             cur.fetchone()
         status["pgvector"] = True
     except Exception as exc:  # noqa: BLE001
