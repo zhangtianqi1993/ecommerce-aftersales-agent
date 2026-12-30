@@ -124,13 +124,16 @@ class PgVectorPolicyStore:
         self._init_schema()
         self._upsert_clauses()
 
-    def _connect(self):
+    def _connect(self, register: bool = True):
         conn = psycopg.connect(self.dsn)
-        register_vector(conn)
+        # 首次部署时 vector 扩展尚未创建，register_vector 会查询 pg_type 并报错；
+        # _init_schema 先以 register=False 建扩展，之后的数据读写连接再注册适配器。
+        if register:
+            register_vector(conn)
         return conn
 
     def _init_schema(self) -> None:
-        with self._connect() as conn, conn.cursor() as cur:
+        with self._connect(register=False) as conn, conn.cursor() as cur:
             cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
             cur.execute(f"""
                 CREATE TABLE IF NOT EXISTS policy_clauses (
