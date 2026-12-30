@@ -111,3 +111,51 @@ def test_schema_validation_full():
         "reason": "任意原因", "idempotency_key": "idem-2",
     }, role="agent")["ok"]                                                           # enum
     assert not reg.execute("query_order", {"order_id": 1001}, role="agent")["ok"]     # type
+
+
+def test_pgvector_store_rejects_non_string_dsn():
+    from app.policies import POLICIES
+    from app.storage import PgVectorPolicyStore
+
+    with pytest.raises(TypeError):
+        PgVectorPolicyStore(POLICIES)
+
+
+def test_server_external_backend_passes_clauses(monkeypatch):
+    """回归：server 启用外部后端时必须以 clauses= 传政策条款，而非误传为 dsn。"""
+    import importlib
+    import app.server as server
+    import app.storage as storage
+    import app.tracing as tracing
+    from app.policies import POLICIES
+
+    calls = {}
+
+    class _FakeRedis:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    class _FakeState:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def load_state(self, base):
+            return base
+
+    class _FakeVector:
+        def __init__(self, *args, **kwargs):
+            calls["args"] = args
+            calls["kwargs"] = kwargs
+
+    monkeypatch.setenv("USE_EXTERNAL_BACKEND", "1")
+    monkeypatch.setattr(storage, "RedisSessionStore", _FakeRedis)
+    monkeypatch.setattr(storage, "RedisStateStore", _FakeState)
+    monkeypatch.setattr(storage, "PgVectorPolicyStore", _FakeVector)
+    monkeypatch.setattr(tracing, "init_tracer", lambda *a, **kw: None)
+    try:
+        importlib.reload(server)
+        assert calls["args"] == ()
+        assert calls["kwargs"] == {"clauses": POLICIES}
+    finally:
+        monkeypatch.delenv("USE_EXTERNAL_BACKEND", raising=False)
+        importlib.reload(server)

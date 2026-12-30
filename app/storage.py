@@ -119,6 +119,8 @@ class PgVectorPolicyStore:
     """PostgreSQL + pgvector 政策向量存储与混合检索。"""
 
     def __init__(self, dsn: str | None = None, clauses: list[PolicyClause] | None = None):
+        if dsn is not None and not isinstance(dsn, str):
+            raise TypeError("dsn 必须是 PostgreSQL 连接字符串；政策条款请使用 clauses 参数")
         self.dsn = dsn or os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
         self.clauses = clauses or POLICIES
         self._init_schema()

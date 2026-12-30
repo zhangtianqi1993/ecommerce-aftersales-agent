@@ -26,7 +26,7 @@ _tracer = init_tracer(TRACE_PATH)
 USE_EXTERNAL = os.getenv("USE_EXTERNAL_BACKEND", "0") == "1"
 _redis_store = RedisSessionStore() if USE_EXTERNAL else None
 _state_store = RedisStateStore() if USE_EXTERNAL else None
-_vector_store = PgVectorPolicyStore(POLICIES) if USE_EXTERNAL else None
+_vector_store = PgVectorPolicyStore(clauses=POLICIES) if USE_EXTERNAL else None
 _rag = PolicyRAG(vector_store=_vector_store)
 _registry = ToolRegistry(audit_path=AUDIT_PATH, rag=_rag, session_store=_redis_store, state_store=_state_store)
 _planner = OpenAIFunctionCallingPlanner() if os.getenv("LLM_API_KEY") else None

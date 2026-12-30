@@ -16,7 +16,7 @@ flowchart TD
     B --> C["check_slots：信息补全与连续 2 轮转人工"]
     C -->|"信息不足第 1 轮"| Z["结束：请补充信息"]
     C -->|"连续 2 轮"| H["handoff：handoff_to_human 与审计"]
-    C -->|"槽位完整"| D["retrieve_policy：BM25+TF-IDF 与 pgvector 混合召回"]
+    C -->|"槽位完整"| D["retrieve_policy：BM25+TF-IDF 或 pgvector 混合召回"]
     D --> E["execute_tools：JSON Schema 校验、RBAC、订单归属、幂等、超时重试"]
     E --> F["confirm_result：条款强引用与审批门禁提示"]
     F --> Z
@@ -88,7 +88,7 @@ python -m uvicorn app.server:app --host 127.0.0.1 --port 8000
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `GET` | `/api/health` | Redis / pgvector 连通性只读探测 |
+| `GET` | `/api/health` | Redis 与 PostgreSQL/pgvector 后端只读连通性探测（不写业务表） |
 | `GET` | `/api/config` | 当前规划器模式（`rule` / `openai_function_calling`）与外部后端开关 |
 | `GET` | `/api/tools` | 7 个 Function Calling JSON Schema 契约与只读/写划分 |
 | `GET` | `/api/tickets` | 查看当前工单列表 |
