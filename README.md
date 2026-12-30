@@ -12,18 +12,18 @@
 
 ```mermaid
 flowchart TD
-    A[用户消息] --> B[analyze_intent<br/>Planner: RulePlanner / OpenAI Function Calling]
-    B --> C[check_slots<br/>信息补全与连续 2 轮转人工]
-    C -->|信息不足第 1 轮| Z[END 请补充]
-    C -->|连续 2 轮| H[handoff<br/>handoff_to_human + 审计]
-    C -->|槽位完整| D[retrieve_policy<br/>BM25+TF-IDF / pgvector 混合召回]
-    D --> E[execute_tools<br/>JSON Schema 校验 → RBAC → 订单归属 → 幂等 → 超时重试]
-    E --> F[confirm_result<br/>条款强引用 + 审批门禁提示]
+    A["用户消息"] --> B["analyze_intent：RulePlanner 或 OpenAI Function Calling"]
+    B --> C["check_slots：信息补全与连续 2 轮转人工"]
+    C -->|"信息不足第 1 轮"| Z["结束：请补充信息"]
+    C -->|"连续 2 轮"| H["handoff：handoff_to_human 与审计"]
+    C -->|"槽位完整"| D["retrieve_policy：BM25+TF-IDF 与 pgvector 混合召回"]
+    D --> E["execute_tools：JSON Schema 校验、RBAC、订单归属、幂等、超时重试"]
+    E --> F["confirm_result：条款强引用与审批门禁提示"]
     F --> Z
     H --> Z
-    E -.写操作.-> R[(Redis<br/>幂等键 / 会话 / 工单状态)]
-    E -.向量检索.-> P[(PostgreSQL + pgvector<br/>HNSW 余弦索引)]
-    E -.全链路.-> T[OpenTelemetry JSONL Trace + 审计日志]
+    E -->|"写操作"| R["Redis：幂等键、会话、工单状态"]
+    E -->|"向量检索"| P["PostgreSQL + pgvector：HNSW 余弦索引"]
+    E -->|"全链路"| T["OpenTelemetry JSONL Trace 与审计日志"]
 ```
 
 ## 核心能力
