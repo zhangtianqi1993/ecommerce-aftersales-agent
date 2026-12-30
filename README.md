@@ -39,7 +39,7 @@ flowchart TD
 | SSE 步骤式推送（非 token 级流式）、人工接管/审批 API、配置透明端点 | `app/server.py` |
 | OpenTelemetry 本地 Trace（JSONL 导出），串联会话、工单与工具调用 | `app/tracing.py` |
 | Redis 幂等/会话/工单状态持久化 + PostgreSQL/pgvector 向量检索后端（可切换内存模式） | `app/storage.py` |
-| 39 条合成回归评测集 + 19 个单元/API 测试 + GitHub Actions 双 job CI（含真实 Redis+pgvector 服务） | `eval/` / `tests/` / `.github/workflows/ci.yml` |
+| 39 条合成回归评测集 + 22 个单元/API 测试 + GitHub Actions 双 job CI（含真实 Redis+pgvector 服务） | `eval/` / `tests/` / `.github/workflows/ci.yml` |
 
 ## 目录结构
 
@@ -58,7 +58,7 @@ db/init.sql          pgvector 扩展与政策表初始化
 eval/cases.json      39 条回归评测用例
 eval/run_eval.py     内存后端评测入口，输出 metrics.json 与 details.json
 eval/run_integration_eval.py  Redis + pgvector 真实后端集成评测入口
-tests/               19 个单元测试与 API 测试
+tests/               22 个单元测试与 API 测试
 examples/demo_cli.py 命令行演示
 .github/workflows/ci.yml  单元测试 + 离线评测 + Redis/pgvector 集成评测
 artifacts/           运行生成的审计日志与 Trace（已 gitignore）

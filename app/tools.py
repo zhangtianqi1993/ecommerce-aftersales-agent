@@ -179,6 +179,9 @@ class ToolRegistry:
         trace_id: str = "",
         simulate_timeout: bool = False,
     ) -> dict:
+        # 外部后端模式下，每次工具调用前同步 Redis 中其他实例写入的工单/退款状态
+        if self.state_store is not None:
+            self.state = self.state_store.load_state(self.state)
         base = {
             "tool": name, "role": role, "session_id": session_id, "trace_id": trace_id,
             "timestamp": datetime.now(timezone.utc).isoformat(), "audit_id": f"AUD-{uuid.uuid4().hex[:8]}",
@@ -270,7 +273,11 @@ class ToolRegistry:
                     order_id = t["order_id"]
                     break
         refund = next((r for r in self.state["refunds"].values() if r["order_id"] == order_id), None)
-        ticket = next((t for t in self.state["tickets"].values() if t["order_id"] == order_id), None)
+        ticket = (
+            self.state["tickets"].get(args["ticket_id"])
+            if args.get("ticket_id")
+            else next((t for t in self.state["tickets"].values() if t["order_id"] == order_id), None)
+        )
         if not refund and not ticket:
             return {"ok": False, "error": "未查询到退款或售后记录"}
         return {"ok": True, "data": {"refund": refund, "ticket": ticket}, "policy_ids": ["POL-06"]}

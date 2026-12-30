@@ -159,3 +159,43 @@ def test_server_external_backend_passes_clauses(monkeypatch):
     finally:
         monkeypatch.delenv("USE_EXTERNAL_BACKEND", raising=False)
         importlib.reload(server)
+
+
+def test_live_cross_instance_state_sync():
+    """回归：并存实例在每次工具调用前同步共享状态，实时看到对方新建的工单。"""
+    from copy import deepcopy
+
+    class _SharedState:
+        def __init__(self):
+            self.data = {}
+
+        def load_state(self, base):
+            state = deepcopy(base)
+            for kind in ("tickets", "refunds"):
+                state[kind].update(deepcopy(self.data.get(kind, {})))
+            return state
+
+        def save(self, kind, ident, record, ttl=86400):
+            self.data.setdefault(kind, {})[ident] = deepcopy(record)
+
+    shared = _SharedState()
+    a = ToolRegistry(state_store=shared)
+    b = ToolRegistry(state_store=shared)
+    # 同一订单已存在旧工单，验证按 ticket_id 查询时精确命中而非取订单首条
+    old = b.execute(
+        "create_aftersale_ticket",
+        {"order_id": "ORD-1002", "reason": "七天无理由", "idempotency_key": "SYNC-TEST-0"},
+        role="agent",
+    )
+    assert old["ok"]
+    created = b.execute(
+        "create_aftersale_ticket",
+        {"order_id": "ORD-1002", "reason": "质量问题", "idempotency_key": "SYNC-TEST-1"},
+        role="agent",
+    )
+    assert created["ok"]
+    tid = created["data"]["ticket_id"]
+    assert tid not in a.state["tickets"]
+    got = a.execute("query_refund_status", {"ticket_id": tid}, role="agent")
+    assert got["ok"]
+    assert got["data"]["ticket"]["ticket_id"] == tid

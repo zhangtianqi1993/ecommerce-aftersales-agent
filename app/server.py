@@ -85,7 +85,8 @@ def list_tools():
 
 @app.get("/api/tickets")
 def list_tickets():
-    return {"tickets": list(_registry.state["tickets"].values())}
+    state = _state_store.load_state(_registry.state) if _state_store else _registry.state
+    return {"tickets": list(state["tickets"].values())}
 
 
 @app.post("/api/chat")
