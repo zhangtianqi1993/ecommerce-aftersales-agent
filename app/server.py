@@ -12,9 +12,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .graph import AgentSession
+from .llm_planner import OpenAIFunctionCallingPlanner
 from .policies import POLICIES
 from .rag import PolicyRAG
-from .storage import PgVectorPolicyStore, RedisSessionStore, backend_status
+from .storage import PgVectorPolicyStore, RedisSessionStore, RedisStateStore, backend_status
 from .tools import ToolRegistry
 from .tracing import init_tracer
 
@@ -24,10 +25,12 @@ AUDIT_PATH = Path("artifacts/audit.jsonl")
 _tracer = init_tracer(TRACE_PATH)
 USE_EXTERNAL = os.getenv("USE_EXTERNAL_BACKEND", "0") == "1"
 _redis_store = RedisSessionStore() if USE_EXTERNAL else None
+_state_store = RedisStateStore() if USE_EXTERNAL else None
 _vector_store = PgVectorPolicyStore(POLICIES) if USE_EXTERNAL else None
 _rag = PolicyRAG(vector_store=_vector_store)
-_registry = ToolRegistry(audit_path=AUDIT_PATH, rag=_rag, session_store=_redis_store)
-_agent = AgentSession(registry=_registry, rag=_rag, tracer=_tracer)
+_registry = ToolRegistry(audit_path=AUDIT_PATH, rag=_rag, session_store=_redis_store, state_store=_state_store)
+_planner = OpenAIFunctionCallingPlanner() if os.getenv("LLM_API_KEY") else None
+_agent = AgentSession(registry=_registry, rag=_rag, tracer=_tracer, planner=_planner)
 
 app = FastAPI(title="电商智能客服与售后工单 Agent 系统", version="1.0.0")
 SESSIONS: dict[str, dict] = {}
@@ -48,6 +51,16 @@ def _save_ctx(session_id: str, ctx: dict, gap_count: int) -> None:
 @app.get("/api/health")
 def health():
     return {"external_backend_enabled": USE_EXTERNAL, **backend_status()}
+
+
+@app.get("/api/config")
+def config():
+    """透明展示当前规划器模式与外部后端开关。"""
+    return {
+        "planner": "openai_function_calling" if _planner else "rule",
+        "llm_model": _planner.model if _planner else None,
+        "external_backend_enabled": USE_EXTERNAL,
+    }
 
 
 class ChatRequest(BaseModel):

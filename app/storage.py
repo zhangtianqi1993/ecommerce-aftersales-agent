@@ -17,6 +17,7 @@ import json
 import math
 import os
 import re
+from copy import deepcopy
 from typing import Any
 
 import psycopg
@@ -80,6 +81,38 @@ class RedisSessionStore:
         data = {**self.get_session(session_id), **patch}
         self.client.set(self._session_key(session_id), json.dumps(data, ensure_ascii=False), ex=ttl)
         return data
+
+
+class RedisStateStore:
+    """工单与退款业务状态持久化（跨实例共享）；订单/物流/库存基线仍来自合成数据。"""
+
+    def __init__(self, url: str | None = None, namespace: str = "aftersales"):
+        self.client = redis.Redis.from_url(
+            url or os.getenv("REDIS_URL", DEFAULT_REDIS_URL), decode_responses=True, protocol=2
+        )
+        self.ns = namespace
+        self.client.ping()
+
+    def _key(self, kind: str, ident: str) -> str:
+        return f"{self.ns}:state:{kind}:{ident}"
+
+    def load_state(self, base: dict) -> dict:
+        state = deepcopy(base)
+        for kind in ("tickets", "refunds"):
+            for key in self.client.scan_iter(match=f"{self.ns}:state:{kind}:*"):
+                raw = self.client.get(key)
+                if raw:
+                    state[kind][key.rsplit(":", 1)[-1]] = json.loads(raw)
+        return state
+
+    def save(self, kind: str, ident: str, record: dict, ttl: int = 86400) -> None:
+        self.client.set(self._key(kind, ident), json.dumps(record, ensure_ascii=False), ex=ttl)
+
+    def clear_namespace(self) -> None:
+        """仅用于评测隔离：清除本命名空间下的业务状态与幂等键。"""
+        keys = list(self.client.scan_iter(match=f"{self.ns}:*"))
+        if keys:
+            self.client.delete(*keys)
 
 
 class PgVectorPolicyStore:

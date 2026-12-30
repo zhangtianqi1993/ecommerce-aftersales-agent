@@ -104,10 +104,19 @@ TOOL_SCHEMAS: dict[str, dict] = {
 class ToolRegistry:
     """工具注册表 + 权限校验 + 幂等控制 + 审计日志。"""
 
-    def __init__(self, audit_path: str | Path | None = None, rag: Any = None, session_store: Any = None):
+    def __init__(
+        self,
+        audit_path: str | Path | None = None,
+        rag: Any = None,
+        session_store: Any = None,
+        state_store: Any = None,
+    ):
         self.state = build_initial_state()
         self.rag = rag
         self.session_store = session_store
+        self.state_store = state_store
+        if state_store is not None:
+            self.state = state_store.load_state(self.state)
         self.audit_path = Path(audit_path) if audit_path else None
         if self.audit_path:
             self.audit_path.parent.mkdir(parents=True, exist_ok=True)
@@ -299,6 +308,8 @@ class ToolRegistry:
             "reason": eligibility["reason"], "handoff": False,
         }
         self.state["tickets"][ticket_id] = ticket
+        if self.state_store is not None:
+            self.state_store.save("tickets", ticket_id, ticket)
         return {"ok": True, "data": ticket, "policy_ids": eligibility["policy_ids"]}
 
     def _approve_refund(self, args: dict, **_: Any) -> dict:
@@ -310,12 +321,17 @@ class ToolRegistry:
         decision = args["decision"]
         ticket["status"] = "processing" if decision == "approve" else "rejected"
         ticket["approved_by"] = "APPROVER-01"
+        if self.state_store is not None:
+            self.state_store.save("tickets", ticket["ticket_id"], ticket)
         if decision == "approve":
             refund_id = f"RF-{3000 + len(self.state['refunds']) + 1:04d}"
-            self.state["refunds"][refund_id] = {
+            refund = {
                 "refund_id": refund_id, "order_id": ticket["order_id"],
                 "status": "已退款", "amount": ticket["amount"],
             }
+            self.state["refunds"][refund_id] = refund
+            if self.state_store is not None:
+                self.state_store.save("refunds", refund_id, refund)
         return {"ok": True, "data": ticket, "policy_ids": ["POL-04"]}
 
     def _handoff_to_human(self, args: dict, **_: Any) -> dict:

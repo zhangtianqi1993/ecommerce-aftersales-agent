@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from app.graph import AgentSession
 from app.policies import POLICIES
 from app.rag import PolicyRAG
-from app.storage import PgVectorPolicyStore, RedisSessionStore, backend_status
+from app.storage import PgVectorPolicyStore, RedisSessionStore, RedisStateStore, backend_status
 from app.tools import ToolRegistry
 from app.tracing import init_tracer
 from eval.run_eval import load_cases, outcome_ok
@@ -107,6 +108,18 @@ def main() -> None:
         policy_top1[cid] = bool(hits and hits[0]["clause_id"] == cid)
     pgvector_top1_ok = all(policy_top1.values())
 
+    # 专项 4：跨实例业务状态一致（工单与退款记录持久化到 Redis 后另一实例可读）
+    state_store = RedisStateStore(namespace="aftersales-eval")
+    state_store.clear_namespace()
+    eval_session_store = RedisSessionStore(namespace="aftersales-eval")
+    reg_s1 = ToolRegistry(rag=rag, session_store=eval_session_store, state_store=state_store)
+    created = reg_s1.execute("create_aftersale_ticket", {
+        "order_id": "ORD-1007", "reason": "七天无理由", "idempotency_key": f"idem-state-{uuid.uuid4().hex[:8]}",
+    }, role="user", user_id="U-07")
+    tid = (created.get("data") or {}).get("ticket_id", "")
+    reg_s2 = ToolRegistry(rag=rag, session_store=eval_session_store, state_store=state_store)
+    state_share_ok = bool(created.get("ok")) and tid in reg_s2.state["tickets"] and reg_s2.state["tickets"][tid]["ticket_id"] == tid
+
     n = max(counts["total"], 1)
     metrics = {
         "backend": "redis + pgvector",
@@ -118,6 +131,7 @@ def main() -> None:
         "ungrounded_answer_rate": round(counts["ungrounded"] / n, 4),
         "cross_instance_redis_idempotency": cross_instance_idem_ok,
         "redis_session_persistence": session_persist_ok,
+        "cross_instance_business_state": state_share_ok,
         "pgvector_policy_top1": pgvector_top1_ok,
         "pgvector_top1_detail": policy_top1,
         "failed_cases": failed,
@@ -126,7 +140,7 @@ def main() -> None:
         json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
-    if failed or not (cross_instance_idem_ok and session_persist_ok and pgvector_top1_ok):
+    if failed or not (cross_instance_idem_ok and session_persist_ok and state_share_ok and pgvector_top1_ok):
         sys.exit(1)
 
 

@@ -8,6 +8,7 @@
   "ungrounded_answer_rate": 0.0,
   "cross_instance_redis_idempotency": true,
   "redis_session_persistence": true,
+  "cross_instance_business_state": true,
   "pgvector_policy_top1": true,
   "pgvector_top1_detail": {
     "POL-04": true,
