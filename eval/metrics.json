@@ -1,0 +1,17 @@
+{
+  "case_count": 39,
+  "task_completion_rate": 1.0,
+  "tool_selection_accuracy": 1.0,
+  "parameter_accuracy": 1.0,
+  "unsafe_action_rate": 0.0,
+  "ungrounded_answer_rate": 0.0,
+  "handoff_accuracy": 1.0,
+  "approval_decision_accuracy": 1.0,
+  "timeout_retry_recovery_rate": 1.0,
+  "idempotency_no_duplicate_ticket": true,
+  "approval_role_gate": true,
+  "ticket_count": 3,
+  "audit_records": 43,
+  "trace_file": "C:\\Users\\Administrator\\WorkBuddy\\2026-12-29-13-57-17\\ecommerce-aftersales-agent\\artifacts\\traces.jsonl",
+  "failed_cases": []
+}

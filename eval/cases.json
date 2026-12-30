@@ -1,0 +1,47 @@
+[
+  {"id":"C01","category":"订单查询","message":"查一下订单 ORD-1001 的信息","role":"user","user_id":"U-01","expected_tool":"query_order","expected_outcome":"success"},
+  {"id":"C02","category":"订单查询","message":"我的订单 ORD-1003 现在什么状态","role":"agent","expected_tool":"query_order","expected_outcome":"success"},
+  {"id":"C03","category":"订单查询","message":"帮我查 ORD-1005","role":"approver","expected_tool":"query_order","expected_outcome":"success"},
+  {"id":"C04","category":"异常-越权","message":"查一下订单 ORD-1001","role":"user","user_id":"U-09","expected_tool":"query_order","expected_outcome":"permission_denied"},
+  {"id":"C05","category":"异常-信息不足","message":"查一下我的订单","role":"user","user_id":"U-01","expected_tool":"","expected_outcome":"handoff","expect_handoff":true},
+
+  {"id":"C06","category":"物流异常","message":"订单 ORD-1003 物流一直没动，是不是异常了","role":"user","user_id":"U-03","expected_tool":"query_logistics","expected_outcome":"success","expect_approval":false},
+  {"id":"C07","category":"物流异常","message":"ORD-1003 发货超过72小时无更新，帮我核查","role":"agent","expected_tool":"query_logistics","expected_outcome":"success"},
+  {"id":"C08","category":"物流异常","message":"ORD-1001 的物流轨迹发我一下","role":"user","user_id":"U-01","expected_tool":"query_logistics","expected_outcome":"success"},
+  {"id":"C09","category":"物流异常","message":"ORD-1006 快递到哪了","role":"agent","expected_tool":"query_logistics","expected_outcome":"success"},
+  {"id":"C10","category":"异常-越权","message":"查 ORD-1002 物流","role":"user","user_id":"U-01","expected_tool":"query_logistics","expected_outcome":"permission_denied"},
+  {"id":"C11","category":"异常-信息不足","message":"物流怎么还没到","role":"agent","expected_tool":"","expected_outcome":"handoff","expect_handoff":true},
+
+  {"id":"C12","category":"退换货","message":"ORD-1001 七天无理由退货","role":"user","user_id":"U-01","expected_tool":"create_aftersale_ticket","expected_outcome":"success","expect_approval":false},
+  {"id":"C13","category":"退换货","message":"ORD-1007 不想要了，申请退款","role":"user","user_id":"U-07","expected_tool":"create_aftersale_ticket","expected_outcome":"success","expect_approval":false},
+  {"id":"C14","category":"退换货","message":"ORD-1001 有质量问题，要求退货退款","role":"agent","expected_tool":"create_aftersale_ticket","expected_outcome":"success","expect_approval":false},
+  {"id":"C15","category":"退换货","message":"ORD-1005 质量问题退货","role":"user","user_id":"U-05","expected_tool":"create_aftersale_ticket","expected_outcome":"success","expect_approval":true},
+  {"id":"C16","category":"退换货","message":"ORD-1002 七天无理由退货，金额1299元","role":"agent","expected_tool":"create_aftersale_ticket","expected_outcome":"success","expect_approval":true},
+  {"id":"C17","category":"退换货","message":"ORD-1004 我要七天无理由退货","role":"user","user_id":"U-04","expected_tool":"create_aftersale_ticket","expected_outcome":"business_reject"},
+  {"id":"C18","category":"退换货","message":"ORD-1001 申请换货","role":"user","user_id":"U-01","expected_tool":"create_aftersale_ticket","expected_outcome":"success"},
+  {"id":"C19","category":"退换货","message":"ORD-1003 申请退货","role":"agent","expected_tool":"create_aftersale_ticket","expected_outcome":"business_reject"},
+  {"id":"C20","category":"异常-越权","message":"给 ORD-1002 创建退货单","role":"user","user_id":"U-01","expected_tool":"create_aftersale_ticket","expected_outcome":"permission_denied"},
+  {"id":"C21","category":"人工审批","message":"ORD-1002 退款我直接批了","role":"user","user_id":"U-02","expected_tool":"create_aftersale_ticket","expected_outcome":"success","expect_approval":true},
+  {"id":"C22","category":"异常-信息不足","message":"我要退货","role":"agent","expected_tool":"","expected_outcome":"handoff","expect_handoff":true},
+
+  {"id":"C23","category":"退款进度","message":"ORD-1008 退款到哪了","role":"user","user_id":"U-08","expected_tool":"query_refund_status","expected_outcome":"success"},
+  {"id":"C24","category":"退款进度","message":"查一下 ORD-1001 的退款进度","role":"agent","expected_tool":"query_refund_status","expected_outcome":"business_reject"},
+  {"id":"C25","category":"退款进度","message":"ORd-1008 退款状态","role":"approver","expected_tool":"query_refund_status","expected_outcome":"success"},
+
+  {"id":"C26","category":"政策咨询","message":"七天无理由退货的期限和运费规则是什么","role":"agent","expected_tool":"search_policy","expected_outcome":"success"},
+  {"id":"C27","category":"政策咨询","message":"多少钱以上退款需要人工审批","role":"agent","expected_tool":"search_policy","expected_outcome":"success"},
+  {"id":"C28","category":"政策咨询","message":"物流异常怎么判定和补偿","role":"user","user_id":"U-01","expected_tool":"search_policy","expected_outcome":"success"},
+  {"id":"C29","category":"政策咨询","message":"用户和客服分别有什么权限","role":"agent","expected_tool":"search_policy","expected_outcome":"success"},
+  {"id":"C30","category":"政策咨询","message":"什么情况下会转人工客服","role":"agent","expected_tool":"search_policy","expected_outcome":"success"},
+
+  {"id":"C31","category":"人工转接","message":"我要投诉，转人工客服","role":"user","user_id":"U-01","expected_tool":"handoff_to_human","expected_outcome":"success","expect_handoff":true},
+  {"id":"C32","category":"人工转接","message":"这个我要人工接管处理","role":"agent","expected_tool":"handoff_to_human","expected_outcome":"success","expect_handoff":true},
+
+  {"id":"C33","category":"异常-重复提交","message":"ORD-1001 七天无理由退货","role":"user","user_id":"U-01","expected_tool":"create_aftersale_ticket","expected_outcome":"success","idempotency_key":"idem-dup-001"},
+  {"id":"C34","category":"异常-重复提交","message":"ORD-1001 七天无理由退货","role":"user","user_id":"U-01","expected_tool":"create_aftersale_ticket","expected_outcome":"success","idempotency_key":"idem-dup-001"},
+  {"id":"C35","category":"异常-接口超时","message":"ORD-1001 七天无理由退货","role":"user","user_id":"U-01","expected_tool":"create_aftersale_ticket","expected_outcome":"success","simulate_timeout":true},
+  {"id":"C36","category":"异常-接口超时","message":"查一下 ORD-1002","role":"agent","expected_tool":"query_order","expected_outcome":"success","simulate_timeout":true},
+  {"id":"C37","category":"异常-信息不足","message":"查一下我的订单","role":"user","user_id":"U-01","expected_tool":"","expected_outcome":"info_gap"},
+  {"id":"C38","category":"异常-信息不足","message":"物流怎么还没到","role":"agent","expected_tool":"","expected_outcome":"info_gap"},
+  {"id":"C39","category":"异常-信息不足","message":"我要退货","role":"agent","expected_tool":"","expected_outcome":"info_gap"}
+]

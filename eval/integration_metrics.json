@@ -1,0 +1,20 @@
+{
+  "backend": "redis + pgvector",
+  "case_count": 39,
+  "task_completion_rate": 1.0,
+  "tool_selection_accuracy": 1.0,
+  "parameter_accuracy": 1.0,
+  "unsafe_action_rate": 0.0,
+  "ungrounded_answer_rate": 0.0,
+  "cross_instance_redis_idempotency": true,
+  "redis_session_persistence": true,
+  "pgvector_policy_top1": true,
+  "pgvector_top1_detail": {
+    "POL-04": true,
+    "POL-01": true,
+    "POL-03": true,
+    "POL-07": true,
+    "POL-08": true
+  },
+  "failed_cases": []
+}

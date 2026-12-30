@@ -1,0 +1,167 @@
+"""Redis 与 PostgreSQL+pgvector 可选后端。
+
+默认不启用（STORAGE_BACKEND=memory / VECTOR_BACKEND=memory），
+设置环境变量并启动 docker-compose.yml 后可切换为真实 Redis + pgvector。
+
+环境变量：
+  REDIS_URL     默认 redis://127.0.0.1:6379/0
+  DATABASE_URL  默认 postgresql://agent:agent@127.0.0.1:5432/aftersales
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+from typing import Any
+
+import psycopg
+import redis
+from pgvector.psycopg import register_vector
+
+from .policies import POLICIES, PolicyClause
+from .rag import tokenize
+
+
+DEFAULT_REDIS_URL = "redis://127.0.0.1:6379/0"
+DEFAULT_DATABASE_URL = "postgresql://agent:agent@127.0.0.1:5432/aftersales"
+VECTOR_DIM = 384
+IDEM_TTL_SECONDS = 86400
+
+
+def text_to_vector(text: str, dim: int = VECTOR_DIM) -> list[float]:
+    """确定性 384 维字符 n-gram 哈希投影向量（无需外部 embedding 服务）。"""
+    vec = [0.0] * dim
+    for tok in tokenize(text):
+        h = int(hashlib.sha256(tok.encode("utf-8")).hexdigest()[:8], 16)
+        idx = h % dim
+        sign = 1.0 if (h >> 8) % 2 == 0 else -1.0
+        vec[idx] += sign
+    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+    return [round(v / norm, 6) for v in vec]
+
+
+class RedisSessionStore:
+    """会话状态与幂等键持久化（Redis 服务端真实读写）。"""
+
+    def __init__(self, url: str | None = None, namespace: str = "aftersales"):
+        self.client = redis.Redis.from_url(
+            url or os.getenv("REDIS_URL", DEFAULT_REDIS_URL), decode_responses=True, protocol=2
+        )
+        self.ns = namespace
+        self.client.ping()
+
+    def _idem_key(self, tool: str, key: str) -> str:
+        return f"{self.ns}:idem:{tool}:{key}"
+
+    def _session_key(self, session_id: str) -> str:
+        return f"{self.ns}:session:{session_id}"
+
+    def get_idempotent_result(self, tool: str, key: str) -> dict | None:
+        raw = self.client.get(self._idem_key(tool, key))
+        return json.loads(raw) if raw else None
+
+    def set_if_absent(self, tool: str, key: str, result: dict) -> bool:
+        """SET NX：返回 True 表示首次写入，False 表示已有结果（幂等命中）。"""
+        return bool(self.client.set(
+            self._idem_key(tool, key), json.dumps(result, ensure_ascii=False),
+            nx=True, ex=IDEM_TTL_SECONDS,
+        ))
+
+    def get_session(self, session_id: str) -> dict:
+        raw = self.client.get(self._session_key(session_id))
+        return json.loads(raw) if raw else {"gap_count": 0, "turns": 0}
+
+    def update_session(self, session_id: str, patch: dict, ttl: int = 86400) -> dict:
+        data = {**self.get_session(session_id), **patch}
+        self.client.set(self._session_key(session_id), json.dumps(data, ensure_ascii=False), ex=ttl)
+        return data
+
+
+class PgVectorPolicyStore:
+    """PostgreSQL + pgvector 政策向量存储与混合检索。"""
+
+    def __init__(self, dsn: str | None = None, clauses: list[PolicyClause] | None = None):
+        self.dsn = dsn or os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+        self.clauses = clauses or POLICIES
+        self._init_schema()
+        self._upsert_clauses()
+
+    def _connect(self):
+        conn = psycopg.connect(self.dsn)
+        register_vector(conn)
+        return conn
+
+    def _init_schema(self) -> None:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+            cur.execute(f"""
+                CREATE TABLE IF NOT EXISTS policy_clauses (
+                    clause_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    tags TEXT[] NOT NULL DEFAULT '{{}}',
+                    embedding vector({VECTOR_DIM}) NOT NULL
+                );
+            """)
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS idx_policy_embedding
+                ON policy_clauses USING hnsw (embedding vector_cosine_ops);
+            """)
+
+    def _upsert_clauses(self) -> None:
+        with self._connect() as conn, conn.cursor() as cur:
+            for c in self.clauses:
+                vec = text_to_vector(f"{c.title} {c.text} {' '.join(c.tags)}")
+                cur.execute("""
+                    INSERT INTO policy_clauses (clause_id, title, text, tags, embedding)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (clause_id) DO UPDATE SET
+                        title = EXCLUDED.title, text = EXCLUDED.text,
+                        tags = EXCLUDED.tags, embedding = EXCLUDED.embedding;
+                """, (c.clause_id, c.title, c.text, list(c.tags), vec))
+
+    def search(self, query: str, top_k: int = 3, min_score: float = 0.30) -> list[dict]:
+        """pgvector 余弦距离 + 关键词/标签命中混合召回与重排。"""
+        q_vec = text_to_vector(query)
+        q_terms = tokenize(query)
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT clause_id, title, text, tags,
+                       1 - (embedding <=> %s::vector) AS cosine_sim
+                FROM policy_clauses
+                ORDER BY embedding <=> %s::vector
+                LIMIT 8;
+            """, (q_vec, q_vec))
+            rows = cur.fetchall()
+
+        scored = []
+        for clause_id, title, text, tags, sim in rows:
+            tag_bonus = 0.15 * sum(1 for t in tags if t in query)
+            term_hits = sum(1 for t in set(q_terms) if t in tokenize(title + text))
+            lexical = term_hits / max(len(set(q_terms)), 1)
+            score = round(0.6 * float(sim) + 0.25 * lexical + tag_bonus, 4)
+            scored.append({
+                "clause_id": clause_id, "title": title, "text": text,
+                "score": score, "pgvector_cosine": round(float(sim), 4),
+            })
+        scored.sort(key=lambda x: x["score"], reverse=True)
+        return [x for x in scored if x["score"] >= min_score][:top_k]
+
+
+def backend_status() -> dict:
+    """探测服务端是否真实可用（不静默降级）。"""
+    status = {"redis": False, "pgvector": False, "error": {}}
+    try:
+        RedisSessionStore().client.ping()
+        status["redis"] = True
+    except Exception as exc:  # noqa: BLE001
+        status["error"]["redis"] = f"{type(exc).__name__}: {exc}"
+    try:
+        PgVectorPolicyStore()
+        status["pgvector"] = True
+    except Exception as exc:  # noqa: BLE001
+        status["error"]["pgvector"] = f"{type(exc).__name__}: {exc}"
+    return status
