@@ -71,7 +71,7 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate   |   macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 
-# 1) 运行测试（19 项）
+# 1) 运行测试（22 项）
 python -m pytest -q tests
 
 # 2) 运行离线回归评测，生成 eval/metrics.json
