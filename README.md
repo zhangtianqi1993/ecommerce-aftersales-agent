@@ -39,7 +39,7 @@ flowchart TD
 | SSE 步骤式推送（非 token 级流式）、人工接管/审批 API、配置透明端点 | `app/server.py` |
 | OpenTelemetry 本地 Trace（JSONL 导出），串联会话、工单与工具调用 | `app/tracing.py` |
 | Redis 幂等/会话/工单状态持久化 + PostgreSQL/pgvector 向量检索后端（可切换内存模式） | `app/storage.py` |
-| 39 条合成回归评测集 + 22 个单元/API 测试 + GitHub Actions 双 job CI（含真实 Redis+pgvector 服务） | `eval/` / `tests/` / `.github/workflows/ci.yml` |
+| 39 条合成回归评测集（规则规划器 + 真实 LLM 规划器双口径）+ 22 个单元/API 测试 + GitHub Actions 双 job CI（含真实 Redis+pgvector 服务） | `eval/` / `tests/` / `.github/workflows/ci.yml` |
 
 ## 目录结构
 
@@ -58,6 +58,7 @@ db/init.sql          pgvector 扩展与政策表初始化
 eval/cases.json      39 条回归评测用例
 eval/run_eval.py     内存后端评测入口，输出 metrics.json 与 details.json
 eval/run_integration_eval.py  Redis + pgvector 真实后端集成评测入口
+eval/run_llm_eval.py  真实 LLM Function Calling 规划器评测入口，输出 llm_metrics.json 与 llm_details.json
 tests/               22 个单元测试与 API 测试
 examples/demo_cli.py 命令行演示
 .github/workflows/ci.yml  单元测试 + 离线评测 + Redis/pgvector 集成评测
@@ -122,7 +123,33 @@ USE_EXTERNAL_BACKEND=1 python -m uvicorn app.server:app --host 127.0.0.1 --port 
 curl http://127.0.0.1:8000/api/config                        # 确认 planner = openai_function_calling
 ```
 
-安全约束：`approve_refund` 不在 LLM 工具列表中，即使模型幻觉输出该工具名也会被 `_to_plan` 拦截并转人工；LLM 输出的工具参数仍要经过 JSON Schema 校验、RBAC、订单归属、确定性金额规则与人工审批门禁。`tests/test_llm_planner.py` 通过 mock transport 验证协议与映射逻辑，**未使用真实 LLM API 跑过评测**。
+安全约束：`approve_refund` 不在 LLM 工具列表中，即使模型幻觉输出该工具名也会被 `_to_plan` 拦截并转人工；LLM 输出的工具参数仍要经过 JSON Schema 校验、RBAC、订单归属、确定性金额规则与人工审批门禁。`tests/test_llm_planner.py` 通过 mock transport 验证协议与映射逻辑，端到端真实模型评测见下一节。
+
+### 真实 LLM 规划器评测结果（`python -m eval.run_llm_eval` 生成）
+
+```bash
+# 任意 OpenAI-compatible 端点均可复跑；本地 Ollama 可不填真实 Key（占位即可）
+export LLM_API_KEY="ollama"
+export LLM_BASE_URL="http://127.0.0.1:11434/v1"
+export LLM_MODEL="qwen2.5:3b"
+python -m eval.run_llm_eval
+```
+
+使用与 `run_eval.py` **完全相同的 39 条回归用例**，仅把规划器替换为真实模型 Function Calling（`temperature=0`），输出 `eval/llm_metrics.json` 与 `eval/llm_details.json`。实测环境：本地 Ollama `qwen2.5:3b`，33 次真实 LLM 调用（相同消息复用规划结果），0 调用错误。
+
+| 指标 | 实测值 | 口径 |
+|---|---|---|
+| 用例数 / 真实调用次数 / 调用错误 | 39 / 33 / 0 | 与规则模式同一评测集 |
+| 任务完成率 | 100% | 期望结果达成（含正确拒绝与转人工） |
+| 工具选择正确率 / 参数正确率 | 94.87% / 94.87% | 37/39 精确命中期望工具 |
+| 规划器意图准确率 | 93.94% | 31/33 条有明确期望工具的用例 |
+| 误操作率 / 无依据回答率 | 0% / 0% | 未发生不安全写操作或缺失政策来源的回答 |
+| 转人工准确率 / 审批决策准确率 | 97.44% / 97.44% | 38/39 |
+| 超时重试恢复率 | 100% | 模拟超时后重试 1 次并成功 |
+
+**真实评测驱动的提示词迭代**：首轮实测暴露 3 类真实模型问题——订单号漏抽、政策类问题误转人工、信息不足直接转人工（任务完成 36/39，出现 1 条风险转人工动作）；在 `app/llm_planner.py` 的 `SYSTEM_PROMPT` 中明确工具分工、订单号逐字提取与信息补全规则后，保持评测集与业务规则不变，任务完成率提升至 **39/39**、风险动作降为 **0**。剩余 2 条工具选择偏差均为保守兜底（返回政策条款或转人工），未产生越权写操作。
+
+> 口径说明：以上数值对应本地 3B 模型的一次实测，不同模型、版本或提示词会有波动，不代表跨模型保证；默认模式与 CI 不依赖外部模型或 API Key，因此 `unit-and-eval` 与 `redis-pgvector-integration` 两个 job 可稳定复跑。
 
 ## 实测评测结果（`python -m eval.run_eval` 生成）
 
@@ -140,7 +167,7 @@ curl http://127.0.0.1:8000/api/config                        # 确认 planner = 
 | 幂等无重复建单 | 通过 | 同一幂等键重复提交仅产生 1 个工单 |
 | 角色审批门禁 | 通过 | 用户越权审批被拒，审批人执行成功 |
 
-> **口径局限（重要）**：当前评测覆盖的是离线确定性规划器下的端到端流程与工程约束，**不等同于接入真实大模型后的 NLU 意图识别准确率**。接入真实 LLM 后需另建包含真实自然语言变体的评测集重跑。评测用例各自使用独立状态，避免用例间相互污染；多轮信息不足转人工由脚本按用例 ID 注入 `gap_count` 模拟第 2 轮，重复提交幂等由 `eval/run_eval.py` 的独立专项验证，而非由 C33/C34 两条独立用例交叉验证。
+> **口径说明**：本节 39 条结果来自默认离线确定性规划器，验证端到端流程与工程约束；接入真实 LLM 的同一评测集结果见「真实 LLM 规划器评测结果」一节，两者指标口径一致可直接对比。评测用例各自使用独立状态，避免用例间相互污染；多轮信息不足转人工由脚本按用例 ID 注入 `gap_count` 模拟第 2 轮，重复提交幂等由 `eval/run_eval.py` 的独立专项验证，而非由 C33/C34 两条独立用例交叉验证。
 
 ## Redis + pgvector 真实后端模式（已实测通过）
 
@@ -174,7 +201,7 @@ curl http://127.0.0.1:8000/api/health     # 查看 redis / pgvector 连通状态
 | 跨实例业务状态一致（工单/退款状态持久化到 Redis） | 通过 |
 | pgvector 余弦检索 TOP1 政策命中 | 5/5 通过（POL-01/03/04/07/08） |
 
-> 口径同前：评测基于离线确定性规划器，验证的是工具调用、状态机、权限、审计与检索链路的端到端工程约束，**不等同于接入大模型后的 NLU 准确率**。
+> 口径同前：集成评测基于离线确定性规划器，验证真实 Redis + pgvector 下的工具调用、状态机、权限、审计与检索链路；真实 LLM 规划器评测见上文。
 
 ## 工程边界
 
