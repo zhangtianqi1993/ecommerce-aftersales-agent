@@ -12,6 +12,6 @@
   "approval_role_gate": true,
   "ticket_count": 3,
   "audit_records": 43,
-  "trace_file": "C:\\Users\\Administrator\\WorkBuddy\\2026-12-29-13-57-17\\ecommerce-aftersales-agent\\artifacts\\traces.jsonl",
+  "trace_file": "artifacts/traces.jsonl",
   "failed_cases": []
 }

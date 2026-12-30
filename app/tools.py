@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -138,20 +139,20 @@ class ToolRegistry:
         for key in required:
             if key not in args:
                 return f"缺少必填参数: {key}"
-        allowed = set(schema.get("properties", {}))
-        extra = set(args) - allowed
+        props = schema.get("properties", {})
+        extra = set(args) - set(props)
         if extra:
             return f"存在未声明参数: {sorted(extra)}"
-        if "pattern" in schema["properties"].get("order_id", {}):
-            import re
-            if "order_id" in args and not re.match(schema["properties"]["order_id"]["pattern"], args["order_id"]):
-                return "订单号格式不合法"
-        if "enum" in schema["properties"].get("reason", {}):
-            if "reason" in args and args["reason"] not in schema["properties"]["reason"]["enum"]:
-                return "售后原因不在政策受理枚举内"
-        if "enum" in schema["properties"].get("decision", {}):
-            if "decision" in args and args["decision"] not in schema["properties"]["decision"]["enum"]:
-                return "审批决策不合法"
+        for key, value in args.items():
+            spec = props[key]
+            if not isinstance(value, str):
+                return f"参数 {key} 必须为字符串"
+            if "minLength" in spec and len(value) < spec["minLength"]:
+                return f"参数 {key} 长度不足"
+            if "pattern" in spec and not re.match(spec["pattern"], value):
+                return f"参数 {key} 格式不合法"
+            if "enum" in spec and value not in spec["enum"]:
+                return f"参数 {key} 不在允许枚举内"
         if "anyOf" in schema and not any(
             all(k in args for k in branch.get("required", [])) for branch in schema["anyOf"]
         ):
@@ -192,6 +193,14 @@ class ToolRegistry:
 
         if role == "user":
             order_id = args.get("order_id")
+            ticket_id = args.get("ticket_id")
+            if not order_id and ticket_id:
+                ticket = self.state["tickets"].get(ticket_id)
+                if ticket is None:
+                    rec = {**base, "allowed": False, "error": "越权访问他人售后记录", "idempotent_hit": False}
+                    self._audit(rec)
+                    return {"ok": False, "error": rec["error"], "error_type": "permission_denied", "policy_ids": ["POL-07"], "audit_id": rec["audit_id"]}
+                order_id = ticket["order_id"]
             if order_id and order_id in self.state["orders"] and self.state["orders"][order_id]["user_id"] != user_id:
                 rec = {**base, "allowed": False, "error": "越权访问他人订单", "idempotent_hit": False}
                 self._audit(rec)

@@ -12,12 +12,19 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
-from typing import Any, Callable, TypedDict
+from typing import Any, Protocol, TypedDict, runtime_checkable
 
 from langgraph.graph import END, StateGraph
 
 from .rag import PolicyRAG
 from .tools import ToolRegistry
+
+
+@runtime_checkable
+class Planner(Protocol):
+    """意图与工具参数规划接口；可替换为 OpenAI-compatible Function Calling 实现。"""
+
+    def plan(self, message: str) -> dict[str, str]: ...
 
 
 class AgentState(TypedDict, total=False):
@@ -89,7 +96,7 @@ class AgentSession:
         self,
         registry: ToolRegistry | None = None,
         rag: PolicyRAG | None = None,
-        planner: Callable[[str], dict[str, str]] | None = None,
+        planner: Planner | None = None,
         tracer: Any = None,
     ):
         self.rag = rag or PolicyRAG()

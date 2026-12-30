@@ -116,7 +116,9 @@ def evaluate_refund_eligibility(
             "reason": f"超出对应政策期限（签收后 {days} 天）或原因不在受理范围",
         }
 
-    need_approval = amount > 500 or "争议" in reason or "投诉" in reason
+    # 当前确定性规则仅实现金额阈值（>500 元）；POL-04 中的争议/投诉升级
+    # 由 graph.check_slots / handoff_to_human 按 POL-08 转人工处理，不由本函数判定。
+    need_approval = amount > 500
     if need_approval:
         clauses.append("POL-04")
     return {

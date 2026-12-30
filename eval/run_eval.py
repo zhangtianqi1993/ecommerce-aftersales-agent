@@ -154,7 +154,7 @@ def main() -> None:
         "approval_role_gate": approval_gate_ok,
         "ticket_count": len(special_registry.state["tickets"]),
         "audit_records": counts["audit_total"] + len(special_registry.audit_records),
-        "trace_file": str(ROOT / "artifacts" / "traces.jsonl"),
+        "trace_file": "artifacts/traces.jsonl",
         "failed_cases": [d["id"] for d in details if not d["outcome_ok"]],
     }
     out_path = ROOT / "eval" / "metrics.json"

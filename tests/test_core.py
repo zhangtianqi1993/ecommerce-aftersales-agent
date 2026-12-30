@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.data import build_initial_state
-from app.graph import AgentSession
+from app.graph import AgentSession, Planner, RulePlanner
 from app.policies import BASE_NOW, evaluate_refund_eligibility
 from app.rag import PolicyRAG
 from app.tools import ToolRegistry
@@ -84,3 +84,30 @@ def test_audit_log_written(tmp_path: Path):
     reg = ToolRegistry(audit_path=tmp_path / "audit.jsonl", rag=PolicyRAG())
     reg.execute("query_order", {"order_id": "ORD-1001"}, role="agent")
     assert (tmp_path / "audit.jsonl").read_text(encoding="utf-8").strip()
+
+
+def test_planner_protocol():
+    assert isinstance(RulePlanner(), Planner)
+
+
+def test_ticket_id_owner_check():
+    reg = ToolRegistry(rag=PolicyRAG())
+    # TK-2001 属于 ORD-1008 / U-08；按工单号查询仍需校验订单归属
+    assert reg.execute("query_refund_status", {"ticket_id": "TK-2001"},
+                       role="user", user_id="U-99")["error_type"] == "permission_denied"
+    assert reg.execute("query_refund_status", {"ticket_id": "TK-2001"},
+                       role="user", user_id="U-08")["ok"] is True
+    assert reg.execute("query_refund_status", {"ticket_id": "TK-9999"},
+                       role="user", user_id="U-08")["error_type"] == "permission_denied"
+
+
+def test_schema_validation_full():
+    reg = ToolRegistry(rag=PolicyRAG())
+    assert not reg.execute("search_policy", {"query": "a"}, role="agent")["ok"]       # minLength
+    assert not reg.execute("approve_refund", {
+        "ticket_id": "bad", "decision": "approve", "idempotency_key": "idem-1",
+    }, role="approver")["ok"]                                                        # ticket_id pattern
+    assert not reg.execute("handoff_to_human", {
+        "reason": "任意原因", "idempotency_key": "idem-2",
+    }, role="agent")["ok"]                                                           # enum
+    assert not reg.execute("query_order", {"order_id": 1001}, role="agent")["ok"]     # type

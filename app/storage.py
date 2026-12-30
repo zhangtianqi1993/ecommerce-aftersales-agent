@@ -1,7 +1,9 @@
 """Redis 与 PostgreSQL+pgvector 可选后端。
 
-默认不启用（STORAGE_BACKEND=memory / VECTOR_BACKEND=memory），
-设置环境变量并启动 docker-compose.yml 后可切换为真实 Redis + pgvector。
+默认不启用（内存模式）；在 app/server.py 中设置 USE_EXTERNAL_BACKEND=1
+并启动 docker-compose.yml 后可切换为真实 Redis + pgvector。
+注意：text_to_vector 为字符 n-gram 哈希投影向量（非语义 embedding），
+可通过替换该函数接入真实 embedding 服务。
 
 环境变量：
   REDIS_URL     默认 redis://127.0.0.1:6379/0
@@ -152,7 +154,7 @@ class PgVectorPolicyStore:
 
 
 def backend_status() -> dict:
-    """探测服务端是否真实可用（不静默降级）。"""
+    """只读探测服务端是否真实可用（不静默降级，不写入数据）。"""
     status = {"redis": False, "pgvector": False, "error": {}}
     try:
         RedisSessionStore().client.ping()
@@ -160,7 +162,9 @@ def backend_status() -> dict:
     except Exception as exc:  # noqa: BLE001
         status["error"]["redis"] = f"{type(exc).__name__}: {exc}"
     try:
-        PgVectorPolicyStore()
+        with psycopg.connect(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)) as conn, conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM policy_clauses LIMIT 1;")
+            cur.fetchone()
         status["pgvector"] = True
     except Exception as exc:  # noqa: BLE001
         status["error"]["pgvector"] = f"{type(exc).__name__}: {exc}"
